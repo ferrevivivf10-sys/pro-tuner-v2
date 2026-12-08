@@ -2,6 +2,27 @@
 
 Gerado automaticamente a cada build. Mais recente primeiro.
 
+## v1.0.66 — 2026-11-15
+- **Alterado:** visual: luz mais viva no aro (nasce nas bordas, borda acesa, brilho no metal) e neon discreto no minimalista (`7830573`)
+
+## v1.0.65 — 2026-11-14
+- **Alterado:** visual: luz atras do aro no lugar do arco de estado (vermelho fraco desafinado, verde afinado) (`7bde0c4`)
+
+## v1.0.64 — 2026-11-14
+- **Alterado:** Gravacoes dos testes de 14/11 (Padrao, Voz e Cru) usadas na correcao do fim da nota (`8676dff`)
+
+## v1.0.63 — 2026-11-14
+- **Alterado:** Fim da nota: nota nova so entra logo apos um ataque (`89d9324`)
+
+## v1.0.62 — 2026-11-14
+- **Alterado:** Mediana, folga no afinado, progresso das cordas e fonte do microfone (`0391f1b`)
+
+## v1.0.61 — 2026-11-14
+- **Alterado:** Atualiza o Expo do SDK 54 para o 57 (`b064490`)
+
+## v1.0.60 — 2026-11-14
+- **Alterado:** Mostrador para telas estreitas e testes do afinador por corda (`3272ca2`)
+
 ## v1.0.59 — 2026-11-14
 - **Alterado:** todo: registra o teste da fonte sem processamento (`7a0368a`)
 
