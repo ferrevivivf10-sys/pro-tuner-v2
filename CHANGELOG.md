@@ -2,6 +2,18 @@
 
 Gerado automaticamente a cada build. Mais recente primeiro.
 
+## v1.0.59 — 2026-11-14
+- **Alterado:** todo: registra o teste da fonte sem processamento (`7a0368a`)
+
+## v1.0.58 — 2026-11-14
+- **Alterado:** Acessibilidade (TalkBack) no Afinador e em Ajustes (`142ad92`)
+
+## v1.0.57 — 2026-11-14
+- **Alterado:** Atualiza as actions do workflow para Node 24 (`edb750a`)
+
+## v1.0.56 — 2026-11-14
+- **Alterado:** Separa a estabilidade do mic, remove noiseThreshold e limpa o lint (`833356c`)
+
 ## v1.0.55 — 2026-11-14
 - **Alterado:** README e todo.md atualizados com o estado atual do app (`a834c74`)
 
