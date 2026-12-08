@@ -3,11 +3,11 @@
  *
  * Existem dois tipos de aro:
  *   - "minimalista": desenhado em SVG (anel fino + 60 marcacoes + indicador)
- *   - os demais: a arte em PNG, com um arco desenhado por cima
+ *   - os demais: a arte em PNG, com uma luz desenhada ATRAS do aro
  *
  * Em ambos a COR vem do estado da afinacao, nunca de uma escolha do usuario:
- * apagado sem sinal, vermelho desafinado, verde afinado. Manter o arco em SVG
- * (e nao embutido na arte) e o que permite uma imagem por estilo servir todos
+ * apagado sem sinal, vermelho desafinado, verde afinado. Manter a luz em SVG
+ * (e nao embutida na arte) e o que permite uma imagem por estilo servir todos
  * os estados.
  *
  * O mesmo componente desenha o mostrador da tela e as miniaturas do seletor,
@@ -15,7 +15,16 @@
  */
 import React, { memo } from "react";
 import { View, Image, StyleSheet } from "react-native";
-import Svg, { Path, Line, Circle } from "react-native-svg";
+import Svg, {
+  LinearGradient,
+  Path,
+  Line,
+  Circle,
+  Defs,
+  RadialGradient,
+  Stop,
+} from "react-native-svg";
+import { DIAL_BAND_OUT } from "./dialLayout";
 
 export type RingStyleName =
   | "minimalista"
@@ -28,56 +37,29 @@ export type RingStyleName =
 
 interface RingStyleDef {
   label: string;
-  /** null = desenhado em SVG */
+  /** arte do aro; null = minimalista desenhado em SVG */
   image: number | null;
-  /**
-   * Onde o arco de estado assenta, em fracao do meio-lado da imagem.
-   * E por estilo porque as artes tem estruturas diferentes: nas de faixa
-   * cheia o metal vai de 0.655 a 0.79, enquanto as "escala" sao aro duplo
-   * (aro 0.655-0.70, canal de marcacoes 0.70-0.75, aro 0.75-0.79).
-   * Usar um numero unico fazia o arco transbordar o canal e cobrir os dois
-   * aros das "escala".
-   */
-  arcR: number;
-  arcW: number;
 }
 
-// Faixa cheia: o arco cobre o metal
-const BAND_ARC = { arcR: 0.725, arcW: 0.098 };
-// Aro duplo: o arco corre DENTRO do canal, sem encostar nos aros
-const CHANNEL_ARC = { arcR: 0.725, arcW: 0.044 };
-
 export const RING_STYLES: Record<RingStyleName, RingStyleDef> = {
-  minimalista: { label: "Minimalista", image: null, ...BAND_ARC },
-  aco: {
-    label: "Aço",
-    image: require("../../assets/images/rings/aco.png"),
-    ...BAND_ARC,
-  },
-  ouro: {
-    label: "Ouro",
-    image: require("../../assets/images/rings/ouro.png"),
-    ...BAND_ARC,
-  },
+  minimalista: { label: "Minimalista", image: null },
+  aco: { label: "Aço", image: require("../../assets/images/rings/aco.png") },
+  ouro: { label: "Ouro", image: require("../../assets/images/rings/ouro.png") },
   grafite: {
     label: "Grafite",
     image: require("../../assets/images/rings/grafite.png"),
-    ...BAND_ARC,
   },
   "aco-escala": {
     label: "Aço escala",
     image: require("../../assets/images/rings/aco-escala.png"),
-    ...CHANNEL_ARC,
   },
   "ouro-escala": {
     label: "Ouro escala",
     image: require("../../assets/images/rings/ouro-escala.png"),
-    ...CHANNEL_ARC,
   },
   "grafite-escala": {
     label: "Grafite escala",
     image: require("../../assets/images/rings/grafite-escala.png"),
-    ...CHANNEL_ARC,
   },
 };
 
@@ -100,9 +82,14 @@ export function isRingStyle(value: string): value is RingStyleName {
 // ===== Cor por estado =====
 // Sem sinal fica PRATEADO, nao cinza escuro: qualquer tom mais escuro que o
 // metal e lido como mancha/sombra no aro, em vez de indicador apagado.
-export const RING_IDLE = { color: "#B9C0C6", highlight: "#E1E6EA" };
-export const RING_IN_TUNE = { color: "#00E676", highlight: "#7BFFB4" };
-export const RING_OUT = { color: "#FF5252", highlight: "#FF9E9E" };
+// glow: intensidade da luz atras do aro (0 = apagada)
+export const RING_IDLE = { color: "#B9C0C6", highlight: "#E1E6EA", glow: 0 };
+export const RING_IN_TUNE = {
+  color: "#00E676",
+  highlight: "#7BFFB4",
+  glow: 0.9,
+};
+export const RING_OUT = { color: "#FF5252", highlight: "#FF9E9E", glow: 0.55 };
 export type RingAccent = typeof RING_IDLE;
 
 export function ringAccent(hasSignal: boolean, inTune: boolean): RingAccent {
@@ -115,27 +102,32 @@ export function ringAccent(hasSignal: boolean, inTune: boolean): RingAccent {
 // A caixa e dimensionada para a borda EXTERNA da faixa cair no raio pedido.
 // Borda externa do metal na arte: usada para dimensionar a caixa de modo que
 // o aro caia exatamente no raio pedido.
-const BAND_OUT = 0.795;
-const ARC_FROM = -125; // graus; -90 e o topo
-const ARC_TO = -55;
+const BAND_OUT = DIAL_BAND_OUT; // mesma medida usada em dialLayout.ts
 // O minimalista foi desenhado para um raio de 160; as medidas escalam a partir dai.
 const MINIMAL_REF_R = 160;
+// Bordas do metal na arte (fracao do meio-lado): a luz nasce rente a elas.
+const EDGE_IN = 0.655;
+const EDGE_OUT = BAND_OUT;
+const BAND_MID = (EDGE_IN + EDGE_OUT) / 2;
 
-function arcPath(
-  cx: number,
-  cy: number,
-  r: number,
-  a0: number,
-  a1: number,
-): string {
+/** Mistura uma cor #RRGGBB com branco (w = 0..1). */
+function towardWhite(hex: string, w: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => Math.round(v + (255 - v) * w);
+  const r = ch((n >> 16) & 255);
+  const g = ch((n >> 8) & 255);
+  const b = ch(n & 255);
+  return "#" + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
+}
+
+function arcPath(cx: number, cy: number, r: number, a0: number, a1: number) {
   const pt = (deg: number) => {
     const rad = (deg * Math.PI) / 180;
     return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
   };
   const [x0, y0] = pt(a0);
   const [x1, y1] = pt(a1);
-  const large = Math.abs(a1 - a0) > 180 ? 1 : 0;
-  return `M ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1}`;
+  return `M ${x0} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y1}`;
 }
 
 interface TunerDialProps {
@@ -150,9 +142,10 @@ function TunerDialComponent({ outerR, style, accent }: TunerDialProps) {
   const box = (outerR / BAND_OUT) * 2;
   const c = box / 2;
 
-  // --- Minimalista: anel fino + 60 marcacoes + indicador pequeno no topo ---
+  // --- Minimalista: anel fino + 60 marcacoes; o proprio anel acende (neon discreto) ---
   if (def.image == null) {
     const k = outerR / MINIMAL_REF_R;
+    const lit = accent.glow;
     const ticks = [];
     for (let i = 0; i < 60; i++) {
       const rad = ((i * 6 - 90) * Math.PI) / 180;
@@ -167,7 +160,7 @@ function TunerDialComponent({ outerR, style, accent }: TunerDialProps) {
           y1={c + outerR * Math.sin(rad)}
           x2={c + (outerR - len) * Math.cos(rad)}
           y2={c + (outerR - len) * Math.sin(rad)}
-          stroke={isCenter ? accent.color : isQuarter ? "#AAAAAA" : "#3A3A3A"}
+          stroke={isCenter ? "#B9C0C6" : isQuarter ? "#AAAAAA" : "#3A3A3A"}
           strokeWidth={Math.max(w, 0.5)}
         />,
       );
@@ -183,58 +176,165 @@ function TunerDialComponent({ outerR, style, accent }: TunerDialProps) {
             stroke="#1F1F1F"
             strokeWidth={2 * k}
           />
+          {lit > 0 && (
+            <>
+              {/* halo curto em volta da linha */}
+              <Circle
+                cx={c}
+                cy={c}
+                r={outerR}
+                fill="none"
+                stroke={accent.color}
+                strokeWidth={7 * k}
+                strokeOpacity={0.1 * lit}
+              />
+              <Circle
+                cx={c}
+                cy={c}
+                r={outerR}
+                fill="none"
+                stroke={accent.color}
+                strokeWidth={3.5 * k}
+                strokeOpacity={0.25 * lit}
+              />
+              {/* a linha acesa */}
+              <Circle
+                cx={c}
+                cy={c}
+                r={outerR}
+                fill="none"
+                stroke={towardWhite(accent.color, 0.2)}
+                strokeWidth={1.6 * k}
+                strokeOpacity={0.55 + 0.45 * lit}
+              />
+            </>
+          )}
           {ticks}
-          {/* indicador do topo, como no mostrador original */}
-          <Path
-            d={`M ${c} ${c - outerR - 2 * k} L ${c} ${c - outerR + 18 * k}`}
-            stroke={accent.color}
-            strokeWidth={5 * k}
-            strokeLinecap="round"
-          />
         </Svg>
       </View>
     );
   }
 
-  // --- Aros com arte: imagem + arco de estado por cima ---
-  const arcR = def.arcR * c;
-  const arcW = def.arcW * c;
-  const d = arcPath(c, c, arcR, ARC_FROM, ARC_TO);
+  // --- Aros com arte: luz por tras + imagem + acabamento por cima ---
+  // Atras: luz que nasce rente as bordas do metal (quase branca ali) e se
+  // espalha para fora e para o miolo. Por cima: bordas acesas, um leve
+  // reflexo da cor no metal e um brilho no topo, como metal polido.
+  const g = accent.glow;
+  const id = `${style}-${Math.round(outerR)}`; // ids unicos por mostrador
+  const col = accent.color;
+  const hot = towardWhite(col, 0.6);
+  const rim = towardWhite(col, 0.55);
+  const spec = towardWhite(col, 0.85);
+  const specR = BAND_MID * c;
+  const specX = specR * Math.SQRT1_2; // pontas do arco do brilho (-135..-45 graus)
   return (
     <View style={{ width: box, height: box }} pointerEvents="none">
+      {g > 0 && (
+        <Svg width={box} height={box} style={StyleSheet.absoluteFill}>
+          <Defs>
+            <RadialGradient
+              id={`luz-${id}`}
+              cx={c}
+              cy={c}
+              r={c}
+              gradientUnits="userSpaceOnUse"
+            >
+              <Stop offset="0.45" stopColor={col} stopOpacity={0} />
+              <Stop offset="0.6" stopColor={col} stopOpacity={0.35 * g} />
+              <Stop offset={EDGE_IN - 0.007} stopColor={hot} stopOpacity={g} />
+              <Stop
+                offset={EDGE_IN + 0.01}
+                stopColor={col}
+                stopOpacity={0.9 * g}
+              />
+              <Stop
+                offset={EDGE_OUT - 0.01}
+                stopColor={col}
+                stopOpacity={0.9 * g}
+              />
+              <Stop offset={EDGE_OUT + 0.01} stopColor={hot} stopOpacity={g} />
+              <Stop offset="0.84" stopColor={col} stopOpacity={0.55 * g} />
+              <Stop offset="0.9" stopColor={col} stopOpacity={0.25 * g} />
+              <Stop offset="0.96" stopColor={col} stopOpacity={0.08 * g} />
+              <Stop offset="1" stopColor={col} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          <Circle cx={c} cy={c} r={c} fill={`url(#luz-${id})`} />
+        </Svg>
+      )}
       <Image
         source={def.image}
         style={{ width: box, height: box }}
         resizeMode="contain"
       />
-      <Svg width={box} height={box} style={StyleSheet.absoluteFill}>
-        {/* halo */}
-        <Path
-          d={d}
-          stroke={accent.color}
-          strokeWidth={arcW * 1.9}
-          fill="none"
-          opacity={0.18}
-          strokeLinecap="round"
-        />
-        {/* nucleo */}
-        <Path
-          d={d}
-          stroke={accent.color}
-          strokeWidth={arcW}
-          fill="none"
-          strokeLinecap="round"
-        />
-        {/* faixa clara: aspecto de vidro */}
-        <Path
-          d={d}
-          stroke={accent.highlight}
-          strokeWidth={arcW * 0.3}
-          fill="none"
-          opacity={0.9}
-          strokeLinecap="round"
-        />
-      </Svg>
+      {g > 0 && (
+        <Svg width={box} height={box} style={StyleSheet.absoluteFill}>
+          <Defs>
+            <LinearGradient
+              id={`brilho-${id}`}
+              x1={c - specX}
+              y1={0}
+              x2={c + specX}
+              y2={0}
+              gradientUnits="userSpaceOnUse"
+            >
+              <Stop offset="0" stopColor={spec} stopOpacity={0} />
+              <Stop offset="0.5" stopColor={spec} stopOpacity={0.7 * g} />
+              <Stop offset="1" stopColor={spec} stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          {/* metal contra a luz: um pouco mais escuro, com reflexo da cor */}
+          <Circle
+            cx={c}
+            cy={c}
+            r={BAND_MID * c}
+            fill="none"
+            stroke="#000000"
+            strokeWidth={(EDGE_OUT - EDGE_IN) * c}
+            strokeOpacity={0.15 * g}
+          />
+          <Circle
+            cx={c}
+            cy={c}
+            r={BAND_MID * c}
+            fill="none"
+            stroke={col}
+            strokeWidth={(EDGE_OUT - EDGE_IN) * c}
+            strokeOpacity={0.12 * g}
+          />
+          {/* bordas acesas: luz vazando por cima das quinas */}
+          {[EDGE_IN, EDGE_OUT].map((e) => (
+            <React.Fragment key={e}>
+              <Circle
+                cx={c}
+                cy={c}
+                r={e * c}
+                fill="none"
+                stroke={col}
+                strokeWidth={0.035 * c}
+                strokeOpacity={0.22 * g}
+              />
+              <Circle
+                cx={c}
+                cy={c}
+                r={e * c}
+                fill="none"
+                stroke={rim}
+                strokeWidth={0.012 * c}
+                strokeOpacity={0.9 * g}
+              />
+            </React.Fragment>
+          ))}
+          {/* brilho no topo do metal */}
+          <Path
+            d={arcPath(c, c, specR, -135, -45)}
+            stroke={`url(#brilho-${id})`}
+            strokeWidth={0.06 * c}
+            strokeLinecap="round"
+            fill="none"
+          />
+        </Svg>
+      )}
     </View>
   );
 }
