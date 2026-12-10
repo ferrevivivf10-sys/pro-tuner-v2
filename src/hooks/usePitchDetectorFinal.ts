@@ -4,6 +4,7 @@ import { decode } from "base-64";
 import { useAudioRecorder } from "@siteed/audio-studio";
 import { MPMProcessor } from "../audio/MPMProcessor";
 import { TestRecorder } from "../audio/TestRecorder";
+import { createSerialQueue } from "../audio/serialQueue";
 import {
   createStabilizer,
   isMicReadingRejected,
@@ -132,6 +133,8 @@ export function usePitchDetectorFinal(
 
   const recorder = useAudioRecorder();
   const recorderRef = useRef(recorder);
+  // Inicio e parada da captura rodam um de cada vez (ver serialQueue.ts)
+  const captureQueueRef = useRef(createSerialQueue());
 
   useEffect(() => {
     isActiveRef.current = isActive;
@@ -152,6 +155,8 @@ export function usePitchDetectorFinal(
     let cancelled = false;
 
     const start = async () => {
+      // Cancelado antes de comecar (saiu da tela, ou a config mudou de novo)
+      if (cancelled) return;
       try {
         // Pede so o microfone (a lib pediria Bluetooth junto, que o app nao usa).
         // So abre o pedido se ainda nao tiver: o dialogo pausa o app.
@@ -161,7 +166,8 @@ export function usePitchDetectorFinal(
           (await PermissionsAndroid.request(MIC)) ===
             PermissionsAndroid.RESULTS.GRANTED;
 
-        if (!granted || cancelled) {
+        if (cancelled) return;
+        if (!granted) {
           setPitchData({
             note: "MIC?",
             octave: 0,
@@ -400,6 +406,7 @@ export function usePitchDetectorFinal(
             : " · " + audioSource + " indisponivel";
       } catch (error) {
         console.error("Recording error:", error);
+        if (cancelled) return;
         const msg = error instanceof Error ? error.message : String(error);
         setPitchData({
           note: "ERRO",
@@ -413,11 +420,13 @@ export function usePitchDetectorFinal(
       }
     };
 
-    start();
+    const queue = captureQueueRef.current;
+    queue.run(start);
 
     return () => {
       cancelled = true;
-      recorderRef.current.stopRecording().catch(() => {});
+      // Na fila: so roda depois que o inicio acima terminar de abrir o microfone
+      queue.run(() => recorderRef.current.stopRecording().catch(() => {}));
       bufferRef.current = new Float32Array(0);
       filteredRef.current = new Float32Array(0);
       lpStateRef.current = { x1: 0, x2: 0, y1: 0, y2: 0 };
